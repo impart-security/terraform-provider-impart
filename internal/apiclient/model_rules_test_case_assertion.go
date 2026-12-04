@@ -14,13 +14,12 @@ package apiclient
 import (
 	"encoding/json"
 	"fmt"
-
-	"gopkg.in/validator.v2"
 )
 
 // RulesTestCaseAssertion - struct for RulesTestCaseAssertion
 type RulesTestCaseAssertion struct {
 	RulesTestCaseAssertionBlock      *RulesTestCaseAssertionBlock
+	RulesTestCaseAssertionCtxValue   *RulesTestCaseAssertionCtxValue
 	RulesTestCaseAssertionOutput     *RulesTestCaseAssertionOutput
 	RulesTestCaseAssertionStatusCode *RulesTestCaseAssertionStatusCode
 	RulesTestCaseAssertionTags       *RulesTestCaseAssertionTags
@@ -30,6 +29,13 @@ type RulesTestCaseAssertion struct {
 func RulesTestCaseAssertionBlockAsRulesTestCaseAssertion(v *RulesTestCaseAssertionBlock) RulesTestCaseAssertion {
 	return RulesTestCaseAssertion{
 		RulesTestCaseAssertionBlock: v,
+	}
+}
+
+// RulesTestCaseAssertionCtxValueAsRulesTestCaseAssertion is a convenience function that returns RulesTestCaseAssertionCtxValue wrapped in RulesTestCaseAssertion
+func RulesTestCaseAssertionCtxValueAsRulesTestCaseAssertion(v *RulesTestCaseAssertionCtxValue) RulesTestCaseAssertion {
+	return RulesTestCaseAssertion{
+		RulesTestCaseAssertionCtxValue: v,
 	}
 }
 
@@ -57,94 +63,114 @@ func RulesTestCaseAssertionTagsAsRulesTestCaseAssertion(v *RulesTestCaseAssertio
 // Unmarshal JSON data into one of the pointers in the struct
 func (dst *RulesTestCaseAssertion) UnmarshalJSON(data []byte) error {
 	var err error
-	match := 0
-	// try to unmarshal data into RulesTestCaseAssertionBlock
-	err = newStrictDecoder(data).Decode(&dst.RulesTestCaseAssertionBlock)
-	if err == nil {
-		jsonRulesTestCaseAssertionBlock, _ := json.Marshal(dst.RulesTestCaseAssertionBlock)
-		if string(jsonRulesTestCaseAssertionBlock) == "{}" { // empty struct
-			dst.RulesTestCaseAssertionBlock = nil
-		} else {
-			if err = validator.Validate(dst.RulesTestCaseAssertionBlock); err != nil {
-				dst.RulesTestCaseAssertionBlock = nil
-			} else {
-				match++
-			}
+	// use discriminator value to speed up the lookup
+	var jsonDict map[string]interface{}
+	err = newStrictDecoder(data).Decode(&jsonDict)
+	if err != nil {
+		return fmt.Errorf("failed to unmarshal JSON into map for the discriminator lookup")
+	}
+
+	// check if the discriminator value is 'block'
+	if jsonDict["assertion_type"] == "block" {
+		// Decoded into a fresh value and assigned over the whole receiver, not into
+		// dst.RulesTestCaseAssertionBlock directly: a receiver reused across decodes would
+		// otherwise keep the variant pointer set by the previous call, and
+		// GetActualInstance and MarshalJSON both return the first non-nil field
+		// they find. Replacing the union leaves exactly one variant set.
+		var v RulesTestCaseAssertionBlock
+		if err = json.Unmarshal(data, &v); err != nil {
+			return fmt.Errorf("failed to unmarshal RulesTestCaseAssertion as RulesTestCaseAssertionBlock: %s", err.Error())
 		}
-	} else {
-		dst.RulesTestCaseAssertionBlock = nil
+
+		*dst = RulesTestCaseAssertion{RulesTestCaseAssertionBlock: &v}
+
+		return nil
 	}
 
-	// try to unmarshal data into RulesTestCaseAssertionOutput
-	err = newStrictDecoder(data).Decode(&dst.RulesTestCaseAssertionOutput)
-	if err == nil {
-		jsonRulesTestCaseAssertionOutput, _ := json.Marshal(dst.RulesTestCaseAssertionOutput)
-		if string(jsonRulesTestCaseAssertionOutput) == "{}" { // empty struct
-			dst.RulesTestCaseAssertionOutput = nil
-		} else {
-			if err = validator.Validate(dst.RulesTestCaseAssertionOutput); err != nil {
-				dst.RulesTestCaseAssertionOutput = nil
-			} else {
-				match++
-			}
+	// check if the discriminator value is 'ctx_value'
+	if jsonDict["assertion_type"] == "ctx_value" {
+		// Decoded into a fresh value and assigned over the whole receiver, not into
+		// dst.RulesTestCaseAssertionCtxValue directly: a receiver reused across decodes would
+		// otherwise keep the variant pointer set by the previous call, and
+		// GetActualInstance and MarshalJSON both return the first non-nil field
+		// they find. Replacing the union leaves exactly one variant set.
+		var v RulesTestCaseAssertionCtxValue
+		if err = json.Unmarshal(data, &v); err != nil {
+			return fmt.Errorf("failed to unmarshal RulesTestCaseAssertion as RulesTestCaseAssertionCtxValue: %s", err.Error())
 		}
-	} else {
-		dst.RulesTestCaseAssertionOutput = nil
+
+		*dst = RulesTestCaseAssertion{RulesTestCaseAssertionCtxValue: &v}
+
+		return nil
 	}
 
-	// try to unmarshal data into RulesTestCaseAssertionStatusCode
-	err = newStrictDecoder(data).Decode(&dst.RulesTestCaseAssertionStatusCode)
-	if err == nil {
-		jsonRulesTestCaseAssertionStatusCode, _ := json.Marshal(dst.RulesTestCaseAssertionStatusCode)
-		if string(jsonRulesTestCaseAssertionStatusCode) == "{}" { // empty struct
-			dst.RulesTestCaseAssertionStatusCode = nil
-		} else {
-			if err = validator.Validate(dst.RulesTestCaseAssertionStatusCode); err != nil {
-				dst.RulesTestCaseAssertionStatusCode = nil
-			} else {
-				match++
-			}
+	// check if the discriminator value is 'output'
+	if jsonDict["assertion_type"] == "output" {
+		// Decoded into a fresh value and assigned over the whole receiver, not into
+		// dst.RulesTestCaseAssertionOutput directly: a receiver reused across decodes would
+		// otherwise keep the variant pointer set by the previous call, and
+		// GetActualInstance and MarshalJSON both return the first non-nil field
+		// they find. Replacing the union leaves exactly one variant set.
+		var v RulesTestCaseAssertionOutput
+		if err = json.Unmarshal(data, &v); err != nil {
+			return fmt.Errorf("failed to unmarshal RulesTestCaseAssertion as RulesTestCaseAssertionOutput: %s", err.Error())
 		}
-	} else {
-		dst.RulesTestCaseAssertionStatusCode = nil
+
+		*dst = RulesTestCaseAssertion{RulesTestCaseAssertionOutput: &v}
+
+		return nil
 	}
 
-	// try to unmarshal data into RulesTestCaseAssertionTags
-	err = newStrictDecoder(data).Decode(&dst.RulesTestCaseAssertionTags)
-	if err == nil {
-		jsonRulesTestCaseAssertionTags, _ := json.Marshal(dst.RulesTestCaseAssertionTags)
-		if string(jsonRulesTestCaseAssertionTags) == "{}" { // empty struct
-			dst.RulesTestCaseAssertionTags = nil
-		} else {
-			if err = validator.Validate(dst.RulesTestCaseAssertionTags); err != nil {
-				dst.RulesTestCaseAssertionTags = nil
-			} else {
-				match++
-			}
+	// check if the discriminator value is 'status_code'
+	if jsonDict["assertion_type"] == "status_code" {
+		// Decoded into a fresh value and assigned over the whole receiver, not into
+		// dst.RulesTestCaseAssertionStatusCode directly: a receiver reused across decodes would
+		// otherwise keep the variant pointer set by the previous call, and
+		// GetActualInstance and MarshalJSON both return the first non-nil field
+		// they find. Replacing the union leaves exactly one variant set.
+		var v RulesTestCaseAssertionStatusCode
+		if err = json.Unmarshal(data, &v); err != nil {
+			return fmt.Errorf("failed to unmarshal RulesTestCaseAssertion as RulesTestCaseAssertionStatusCode: %s", err.Error())
 		}
-	} else {
-		dst.RulesTestCaseAssertionTags = nil
+
+		*dst = RulesTestCaseAssertion{RulesTestCaseAssertionStatusCode: &v}
+
+		return nil
 	}
 
-	if match > 1 { // more than 1 match
-		// reset to nil
-		dst.RulesTestCaseAssertionBlock = nil
-		dst.RulesTestCaseAssertionOutput = nil
-		dst.RulesTestCaseAssertionStatusCode = nil
-		dst.RulesTestCaseAssertionTags = nil
+	// check if the discriminator value is 'tags'
+	if jsonDict["assertion_type"] == "tags" {
+		// Decoded into a fresh value and assigned over the whole receiver, not into
+		// dst.RulesTestCaseAssertionTags directly: a receiver reused across decodes would
+		// otherwise keep the variant pointer set by the previous call, and
+		// GetActualInstance and MarshalJSON both return the first non-nil field
+		// they find. Replacing the union leaves exactly one variant set.
+		var v RulesTestCaseAssertionTags
+		if err = json.Unmarshal(data, &v); err != nil {
+			return fmt.Errorf("failed to unmarshal RulesTestCaseAssertion as RulesTestCaseAssertionTags: %s", err.Error())
+		}
 
-		return fmt.Errorf("data matches more than one schema in oneOf(RulesTestCaseAssertion)")
-	} else if match == 1 {
-		return nil // exactly one match
-	} else { // no match
-		return fmt.Errorf("data failed to match schemas in oneOf(RulesTestCaseAssertion)")
+		*dst = RulesTestCaseAssertion{RulesTestCaseAssertionTags: &v}
+
+		return nil
 	}
+
+	// No mapping matched. Reported as an error rather than returning a zero value:
+	// every variant would be nil, so the caller sees a successful decode whose
+	// GetActualInstance is nil and whose MarshalJSON then fails. An unrecognised or
+	// absent discriminator means the payload cannot be represented, and the spec
+	// declares the property required in each variant.
+	return fmt.Errorf("data failed to match any schema in oneOf(RulesTestCaseAssertion): unexpected assertion_type %v", jsonDict["assertion_type"])
 }
 
 // Marshal data from the first non-nil pointers in the struct to JSON
 func (src RulesTestCaseAssertion) MarshalJSON() ([]byte, error) {
 	if src.RulesTestCaseAssertionBlock != nil {
 		return json.Marshal(&src.RulesTestCaseAssertionBlock)
+	}
+
+	if src.RulesTestCaseAssertionCtxValue != nil {
+		return json.Marshal(&src.RulesTestCaseAssertionCtxValue)
 	}
 
 	if src.RulesTestCaseAssertionOutput != nil {
@@ -171,6 +197,10 @@ func (obj *RulesTestCaseAssertion) GetActualInstance() interface{} {
 		return obj.RulesTestCaseAssertionBlock
 	}
 
+	if obj.RulesTestCaseAssertionCtxValue != nil {
+		return obj.RulesTestCaseAssertionCtxValue
+	}
+
 	if obj.RulesTestCaseAssertionOutput != nil {
 		return obj.RulesTestCaseAssertionOutput
 	}
@@ -181,6 +211,32 @@ func (obj *RulesTestCaseAssertion) GetActualInstance() interface{} {
 
 	if obj.RulesTestCaseAssertionTags != nil {
 		return obj.RulesTestCaseAssertionTags
+	}
+
+	// all schemas are nil
+	return nil
+}
+
+// Get the actual instance value
+func (obj RulesTestCaseAssertion) GetActualInstanceValue() interface{} {
+	if obj.RulesTestCaseAssertionBlock != nil {
+		return *obj.RulesTestCaseAssertionBlock
+	}
+
+	if obj.RulesTestCaseAssertionCtxValue != nil {
+		return *obj.RulesTestCaseAssertionCtxValue
+	}
+
+	if obj.RulesTestCaseAssertionOutput != nil {
+		return *obj.RulesTestCaseAssertionOutput
+	}
+
+	if obj.RulesTestCaseAssertionStatusCode != nil {
+		return *obj.RulesTestCaseAssertionStatusCode
+	}
+
+	if obj.RulesTestCaseAssertionTags != nil {
+		return *obj.RulesTestCaseAssertionTags
 	}
 
 	// all schemas are nil

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.19.0] - 2026-12-04
+
+### Added
+
+- `impart_rule_test_case`: the `ctx_value` assertion type checks a value that a rule stored with `ctx.setValue`. Set `key` and `condition`, and set `expected` for every condition except `exists` and `not_exists`. Before this change, reading a test case that had a `ctx_value` assertion failed.
+
+### Changed
+
+- `impart_rule_test_case`: `expected` is now optional, because `exists` and `not_exists` take no value. Every other assertion type still requires it.
+
 ## [0.18.0] - 2026-10-23
 
 ### Added

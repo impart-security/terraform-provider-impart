@@ -62,6 +62,13 @@ resource "impart_rule_test_case" "example" {
       location        = "req"      # req|res
       condition       = "contains" # contains|not_contains
       expected        = "tagname"
+    },
+    {
+      message_indexes = [0]
+      assertion_type  = "ctx_value"
+      key             = "my-key"   # the key the rule passed to ctx.setValue
+      condition       = "equal"    # equal|not_equal|contains|not_contains|exists|not_exists
+      expected        = "my-value" # omit for exists|not_exists
     }
   ]
 }
@@ -142,12 +149,6 @@ Optional:
 Required:
 
 - `assertion_type` (String) The assertion type of the request.
-- `expected` (String) The expected value of the assertion.
-It is a string value, and the format it must satisfy depends on the assertion type:
-**output**: A string.
-**tags**: A string.
-**status_code**: An integer value (e.g., "200") or comma-separated list of integers for one_of condition (e.g., "200,404,500").
-**block**: A boolean value represented as "true" or "false".
 - `message_indexes` (List of Number) The indexes of the messages in the test case the assertion applies to.
 
 Optional:
@@ -157,6 +158,16 @@ Accepted values per assertion type:
 **output**: contains, not_contains.
 **tags**: contains, not_contains.
 **status_code**: equal, not_equal, greater_than, less_than, one_of.
+**ctx_value**: equal, not_equal, contains, not_contains, exists, not_exists.
 **block**: N/A
 - `description` (String) The description of the assertion.
-- `location` (String) The location of the assertion. Allowed values: req, res. Not applicable for assertion type output.
+- `expected` (String) The expected value of the assertion.
+It is a string value, and the format it must satisfy depends on the assertion type:
+**output**: A string.
+**tags**: A string.
+**status_code**: An integer value (e.g., "200") or comma-separated list of integers for one_of condition (e.g., "200,404,500").
+**block**: A boolean value represented as "true" or "false".
+**ctx_value**: A string. Omit it for the exists and not_exists conditions.
+Required for every assertion type except ctx_value.
+- `key` (String) The key a rule passed to ctx.setValue. Required for assertion type ctx_value, and not applicable for other types.
+- `location` (String) The location of the assertion. Allowed values: req, res. Not applicable for assertion types output and ctx_value.

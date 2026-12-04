@@ -47,6 +47,13 @@ resource "impart_rule_test_case" "example" {
       location        = "req"      # req|res
       condition       = "contains" # contains|not_contains
       expected        = "tagname"
+    },
+    {
+      message_indexes = [0]
+      assertion_type  = "ctx_value"
+      key             = "my-key"   # the key the rule passed to ctx.setValue
+      condition       = "equal"    # equal|not_equal|contains|not_contains|exists|not_exists
+      expected        = "my-value" # omit for exists|not_exists
     }
   ]
 }

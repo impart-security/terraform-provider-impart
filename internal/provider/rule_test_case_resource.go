@@ -11,6 +11,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/int32validator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -36,6 +37,7 @@ const (
 	AssertionTypeBlock      AssertionType = "block"
 	AssertionTypeStatusCode AssertionType = "status_code"
 	AssertionTypeTags       AssertionType = "tags"
+	AssertionTypeCtxValue   AssertionType = "ctx_value"
 )
 
 // NewRuleTestcaseResource is a helper function to simplify the provider implementation.
@@ -110,6 +112,7 @@ type assertionModel struct {
 	MessageIndexes []types.Int32 `tfsdk:"message_indexes"`
 	AssertionType  types.String  `tfsdk:"assertion_type"`
 	Location       types.String  `tfsdk:"location"`
+	Key            types.String  `tfsdk:"key"`
 	Condition      types.String  `tfsdk:"condition"`
 	Expected       types.String  `tfsdk:"expected"`
 	Description    types.String  `tfsdk:"description"`
@@ -294,16 +297,22 @@ func (r ruleTestcaseResource) Schema(_ context.Context, _ resource.SchemaRequest
 							Validators: []validator.String{stringvalidator.OneOf(string(AssertionTypeOutput),
 								string(AssertionTypeStatusCode),
 								string(AssertionTypeTags),
-								string(AssertionTypeBlock))},
+								string(AssertionTypeBlock),
+								string(AssertionTypeCtxValue))},
 						},
 						"description": schema.StringAttribute{
 							Description: "The description of the assertion.",
 							Optional:    true,
 						},
 						"location": schema.StringAttribute{
-							Description: "The location of the assertion. Allowed values: req, res. Not applicable for assertion type output.",
+							Description: "The location of the assertion. Allowed values: req, res. Not applicable for assertion types output and ctx_value.",
 							Optional:    true,
 							Validators:  []validator.String{stringvalidator.OneOf("req", "res")},
+						},
+						"key": schema.StringAttribute{
+							Description: "The key a rule passed to ctx.setValue. Required for assertion type ctx_value, and not applicable for other types.",
+							Optional:    true,
+							Validators:  []validator.String{stringvalidator.LengthBetween(1, 1024)},
 						},
 						"condition": schema.StringAttribute{
 							Description: "The condition of the request.",
@@ -313,6 +322,7 @@ Accepted values per assertion type:
 **output**: contains, not_contains.
 **tags**: contains, not_contains.
 **status_code**: equal, not_equal, greater_than, less_than, one_of.
+**ctx_value**: equal, not_equal, contains, not_contains, exists, not_exists.
 **block**: N/A`,
 							Optional: true,
 						},
@@ -324,8 +334,10 @@ It is a string value, and the format it must satisfy depends on the assertion ty
 **output**: A string.
 **tags**: A string.
 **status_code**: An integer value (e.g., "200") or comma-separated list of integers for one_of condition (e.g., "200,404,500").
-**block**: A boolean value represented as "true" or "false".`,
-							Required: true,
+**block**: A boolean value represented as "true" or "false".
+**ctx_value**: A string. Omit it for the exists and not_exists conditions.
+Required for every assertion type except ctx_value.`,
+							Optional: true,
 						},
 					},
 				},
@@ -727,6 +739,28 @@ func toRulesTestCasePostBody(plan ruleTestCaseModel) (openapiclient.RulesTestCas
 				description := assertion.Description.ValueString()
 				a.RulesTestCaseAssertionTags.Description = &description
 			}
+		} else if assertion.AssertionType.ValueString() == string(AssertionTypeCtxValue) {
+			condition, err := openapiclient.NewRulesTestCaseAssertionConditionCtxValueFromValue(assertion.Condition.ValueString())
+			if err != nil {
+				return postBody, fmt.Errorf("unable to create assertion condition: %w", err)
+			}
+
+			a = openapiclient.RulesTestCaseAssertion{
+				RulesTestCaseAssertionCtxValue: &openapiclient.RulesTestCaseAssertionCtxValue{
+					MessageIndexes: toInt32Array(assertion.MessageIndexes),
+					AssertionType:  assertion.AssertionType.ValueString(),
+					Key:            assertion.Key.ValueString(),
+					Condition:      *condition,
+				},
+			}
+			if !assertion.Expected.IsNull() {
+				expected := assertion.Expected.ValueString()
+				a.RulesTestCaseAssertionCtxValue.Expected = &expected
+			}
+			if !assertion.Description.IsNull() {
+				description := assertion.Description.ValueString()
+				a.RulesTestCaseAssertionCtxValue.Description = &description
+			}
 		}
 
 		postBody.Assertions = append(postBody.Assertions, a)
@@ -807,7 +841,7 @@ func toRuleTestCaseModel(ruleTestCaseResponse *openapiclient.RulesTestCase, plan
 		testCaseModel.Assertions = make([]assertionModel, 0)
 	}
 
-	for _, assertion := range ruleTestCaseResponse.Assertions {
+	for i, assertion := range ruleTestCaseResponse.Assertions {
 		var aModel assertionModel
 		if assertion.RulesTestCaseAssertionBlock != nil {
 			aModel = assertionModel{
@@ -851,6 +885,17 @@ func toRuleTestCaseModel(ruleTestCaseResponse *openapiclient.RulesTestCase, plan
 			if assertion.RulesTestCaseAssertionTags.Description != nil {
 				aModel.Description = types.StringValue(*assertion.RulesTestCaseAssertionTags.Description)
 			}
+		} else if ctxValue := assertion.RulesTestCaseAssertionCtxValue; ctxValue != nil {
+			aModel = assertionModel{
+				MessageIndexes: fromInt32Array(ctxValue.MessageIndexes),
+				AssertionType:  types.StringValue(ctxValue.AssertionType),
+				Key:            types.StringValue(ctxValue.Key),
+				Condition:      types.StringValue(string(ctxValue.Condition)),
+				Expected:       ctxValueExpectedState(ctxValue.Expected, plan.Assertions, i),
+			}
+			if ctxValue.Description != nil {
+				aModel.Description = types.StringValue(*ctxValue.Description)
+			}
 		}
 
 		testCaseModel.Assertions = append(testCaseModel.Assertions, aModel)
@@ -861,6 +906,20 @@ func toRuleTestCaseModel(ruleTestCaseResponse *openapiclient.RulesTestCase, plan
 	return testCaseModel
 }
 
+// ctxValueExpectedState returns the state value for a ctx_value assertion's
+// expected. The API omits an empty expected, so an empty planned value is kept.
+func ctxValueExpectedState(expected *string, planned []assertionModel, i int) types.String {
+	if expected != nil {
+		return types.StringValue(*expected)
+	}
+
+	if i < len(planned) && !planned[i].Expected.IsNull() && !planned[i].Expected.IsUnknown() && planned[i].Expected.ValueString() == "" {
+		return types.StringValue("")
+	}
+
+	return types.StringNull()
+}
+
 func (r *ruleTestcaseResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var plan ruleTestCaseModel
 	diags := req.Config.Get(ctx, &plan)
@@ -869,38 +928,90 @@ func (r *ruleTestcaseResource) ValidateConfig(ctx context.Context, req resource.
 		return
 	}
 
+	resp.Diagnostics.Append(validateAssertions(plan.Assertions)...)
+}
+
+// isKnownAndSet reports whether v holds a value at validation time. Input
+// variables and values derived from other resources are unknown there, and
+// ValueString returns "" for them.
+func isKnownAndSet(v types.String) bool {
+	return !v.IsNull() && !v.IsUnknown()
+}
+
+// validateAssertions checks each assertion's attributes against its type.
+// It skips each check whose attribute is unknown; the API validates the
+// final values at apply.
+func validateAssertions(assertions []assertionModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+
 	conditions := map[string][]string{
 		string(AssertionTypeOutput):     {"contains", "not_contains"},
 		string(AssertionTypeStatusCode): {"equal", "not_equal", "greater_than", "less_than", "one_of"},
 		string(AssertionTypeTags):       {"contains", "not_contains"},
 		string(AssertionTypeBlock):      nil,
+		string(AssertionTypeCtxValue):   {"equal", "not_equal", "contains", "not_contains", "exists", "not_exists"},
 	}
 
-	for _, assertion := range plan.Assertions {
+	for _, assertion := range assertions {
 		conditions, ok := conditions[assertion.AssertionType.ValueString()]
 		if !ok {
 			continue
 		}
 
 		if len(conditions) == 0 {
-			if !assertion.Condition.IsNull() {
-				resp.Diagnostics.AddError(
+			if isKnownAndSet(assertion.Condition) {
+				diags.AddError(
 					"Invalid Assertion Condition",
-					fmt.Sprintf("The condition attribute is not appplicable for assertion type %q", assertion.AssertionType.ValueString()),
+					fmt.Sprintf("The condition attribute is not applicable for assertion type %q", assertion.AssertionType.ValueString()),
 				)
 			}
 		} else {
 			if assertion.Condition.IsNull() {
-				resp.Diagnostics.AddError(
+				diags.AddError(
 					"Missing Assertion Condition",
 					fmt.Sprintf("The condition attribute is required for assertion type %q", assertion.AssertionType.ValueString()),
 				)
-			} else if !slices.Contains(conditions, assertion.Condition.ValueString()) {
-				resp.Diagnostics.AddError(
+			} else if !assertion.Condition.IsUnknown() && !slices.Contains(conditions, assertion.Condition.ValueString()) {
+				diags.AddError(
 					"Invalid Assertion Condition",
 					fmt.Sprintf("The condition attribute must be one of %q for assertion type %q", strings.Join(conditions, ", "), assertion.AssertionType.ValueString()),
 				)
 			}
+		}
+
+		assertionType := assertion.AssertionType.ValueString()
+
+		if assertionType == string(AssertionTypeCtxValue) {
+			diags.Append(validateCtxValueAssertion(assertion)...)
+
+			continue
+		}
+
+		if isKnownAndSet(assertion.Key) {
+			diags.AddError(
+				"Invalid Assertion Key Attribute",
+				fmt.Sprintf("The key attribute is not applicable for assertion type %q", assertionType),
+			)
+		}
+
+		if assertion.Expected.IsNull() {
+			diags.AddError(
+				"Missing Assertion Expected Value",
+				fmt.Sprintf("The expected attribute is required for assertion type %q", assertionType),
+			)
+
+			continue
+		}
+
+		if assertionType == string(AssertionTypeOutput) && isKnownAndSet(assertion.Location) {
+			diags.AddError(
+				"Invalid Assertion Location Attribute",
+				fmt.Sprintf("The location attribute is not applicable for assertion type %q", assertionType),
+			)
+		}
+
+		if assertion.Expected.IsUnknown() {
+			continue
 		}
 
 		// Validate expected value
@@ -908,7 +1019,7 @@ func (r *ruleTestcaseResource) ValidateConfig(ctx context.Context, req resource.
 			stringValues := strings.Split(assertion.Expected.ValueString(), ",")
 			for _, v := range stringValues {
 				if _, err := strconv.Atoi(v); err != nil {
-					resp.Diagnostics.AddError(
+					diags.AddError(
 						"Invalid Assertion Expected Value",
 						fmt.Sprintf("The expected value must be a comma-separated list of integers for assertion type %q", assertion.AssertionType.ValueString()),
 					)
@@ -917,18 +1028,65 @@ func (r *ruleTestcaseResource) ValidateConfig(ctx context.Context, req resource.
 			}
 		} else if assertion.AssertionType.ValueString() == string(AssertionTypeBlock) {
 			if assertion.Expected.ValueString() != "true" && assertion.Expected.ValueString() != "false" {
-				resp.Diagnostics.AddError(
+				diags.AddError(
 					"Invalid Assertion Expected Value",
 					fmt.Sprintf("The expected value must be true or false for assertion type %q", assertion.AssertionType.ValueString()),
 				)
 			}
-		} else if assertion.AssertionType.ValueString() == string(AssertionTypeOutput) {
-			if !assertion.Location.IsNull() {
-				resp.Diagnostics.AddError(
-					"Invalid Assertion Location Attribute",
-					fmt.Sprintf("The location attribute is not applicable for assertion type %q", assertion.AssertionType.ValueString()),
-				)
-			}
 		}
 	}
+
+	return diags
+}
+
+// validateCtxValueAssertion checks the attributes of a ctx_value assertion.
+// The condition itself is checked by the caller.
+func validateCtxValueAssertion(assertion assertionModel) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	assertionType := assertion.AssertionType.ValueString()
+
+	if assertion.Key.IsNull() {
+		diags.AddError(
+			"Missing Assertion Key",
+			fmt.Sprintf("The key attribute is required for assertion type %q", assertionType),
+		)
+	}
+
+	if isKnownAndSet(assertion.Location) {
+		diags.AddError(
+			"Invalid Assertion Location Attribute",
+			fmt.Sprintf("The location attribute is not applicable for assertion type %q", assertionType),
+		)
+	}
+
+	if assertion.Condition.IsNull() || assertion.Condition.IsUnknown() || assertion.Expected.IsUnknown() {
+		return diags
+	}
+
+	switch condition := assertion.Condition.ValueString(); condition {
+	case "exists", "not_exists":
+		if !assertion.Expected.IsNull() {
+			diags.AddError(
+				"Invalid Assertion Expected Value",
+				fmt.Sprintf("The expected attribute is not applicable for condition %q", condition),
+			)
+		}
+	case "contains", "not_contains":
+		if assertion.Expected.ValueString() == "" {
+			diags.AddError(
+				"Missing Assertion Expected Value",
+				fmt.Sprintf("The expected attribute must be a non-empty string for condition %q", condition),
+			)
+		}
+	default:
+		if assertion.Expected.IsNull() {
+			diags.AddError(
+				"Missing Assertion Expected Value",
+				fmt.Sprintf("The expected attribute is required for condition %q", condition),
+			)
+		}
+	}
+
+	return diags
 }
